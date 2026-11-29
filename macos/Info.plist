@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>RoomLink</string>
+    <key>CFBundleIdentifier</key><string>local.roomlink.conference</string>
+    <key>CFBundleName</key><string>RoomLink</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.1</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSCameraUsageDescription</key><string>接続した会議室のカメラを合成して表示します。</string>
+    <key>NSMicrophoneUsageDescription</key><string>自動切替を有効にしたときに、選択した入力の音量を確認します。</string>
+    <key>NSLocalNetworkUsageDescription</key><string>同じネットワークにいる学生の画面共有を受け付けます。</string>
+</dict>
+</plist>

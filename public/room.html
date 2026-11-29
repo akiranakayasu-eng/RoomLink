@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会議室の共有モニター | RoomLink</title>
+<link rel="stylesheet" href="/style.css">
+<main class="room">
+  <header><span class="mark"></span> RoomLink <span class="sub">会議室の共有モニター</span></header>
+  <div class="layout">
+    <section id="stage" class="stage" data-count="0" aria-label="共有モニター">
+      <p class="empty">共有画面を待っています</p>
+    </section>
+    <aside class="card">
+      <h1>画面共有</h1>
+      <p id="local" class="notice" hidden>ローカル試用モード</p>
+      <p class="label">学生用リンク</p>
+      <a id="sender"></a>
+      <p class="label">接続コード</p>
+      <p id="pin" class="pin">······</p>
+      <div class="actions">
+        <button id="fullscreen">共有画面を全画面に</button>
+        <button id="reset" class="secondary">全停止・コード更新</button>
+      </div>
+      <h2>共有リクエスト</h2>
+      <ul id="queue"></ul>
+      <p id="message" role="status"></p>
+    </aside>
+  </div>
+</main>
+<script type="module" src="/room.js"></script>
+</html>

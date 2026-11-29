@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画面共有 | RoomLink</title>
+<link rel="stylesheet" href="/style.css">
+<main class="student">
+  <header><span class="mark"></span> RoomLink</header>
+  <section class="card">
+    <h1>画面を共有</h1>
+    <p>会議室に表示された接続コードを入力してください。</p>
+    <form>
+      <label for="name">表示名</label>
+      <input id="name" maxlength="32" autocomplete="off" required>
+      <label for="pin">接続コード</label>
+      <input id="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6桁の数字" required>
+      <button id="start" type="submit">共有する画面を選ぶ</button>
+    </form>
+    <p id="status" role="status"></p>
+    <video muted autoplay playsinline hidden></video>
+    <button id="stop" class="secondary" hidden>共有を終了</button>
+  </section>
+</main>
+<script type="module" src="/student.js"></script>
+</html>
