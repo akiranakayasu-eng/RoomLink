@@ -298,6 +298,23 @@ final class RoomModel: ObservableObject {
         }
     }
 
+    private func restrictConfigPermissions(_ config: URL, using files: FileManager) throws {
+        let paths: [(URL, FileAttributeType, Int)] = [
+            (config.deletingLastPathComponent(), .typeDirectory, 0o700),
+            (config, .typeRegular, 0o600)
+        ]
+        for (url, type, mode) in paths {
+            let attributes = try files.attributesOfItem(atPath: url.path)
+            guard attributes[.type] as? FileAttributeType == type,
+                  (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            if (attributes[.posixPermissions] as? NSNumber)?.intValue != mode {
+                try files.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
+            }
+        }
+    }
+
     func openSharing() {
         if let link { NSWorkspace.shared.open(link); return }
         guard process == nil else { return }
@@ -311,12 +328,22 @@ final class RoomModel: ObservableObject {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: node)
         task.arguments = [script.path]
-        let config = FileManager.default.homeDirectoryForCurrentUser
+        let files = FileManager.default
+        let config = files.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/RoomLink/config.json")
+        let minutesKeys: Set<String> = [
+            "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "ROOMLINK_STT", "ROOMLINK_WHISPER_CMD",
+            "ROOMLINK_FFMPEG", "ROOMLINK_SUMMARY_MODEL", "ROOMLINK_MEETINGS_DIR",
+            "ROOMLINK_AUDIO_KEEP_DAYS", "ROOMLINK_DELETE_AUDIO"
+        ]
         var settings = env
-        if FileManager.default.fileExists(atPath: config.path) {
+        if files.fileExists(atPath: config.path) {
             do {
+                try restrictConfigPermissions(config, using: files)
                 let json = try JSONSerialization.jsonObject(with: Data(contentsOf: config))
+                if let minutes = json as? [String: String] {
+                    settings.merge(minutes.filter { minutesKeys.contains($0.key) }) { _, new in new }
+                }
                 guard let values = json as? [String: String] else { throw CocoaError(.fileReadCorruptFile) }
                 settings.merge(values.filter { ["ROOMLINK_URL", "ROOMLINK_CERT", "ROOMLINK_KEY", "ROOMLINK_BIND", "ROOMLINK_LOCAL_PORT", "ROOMLINK_ICE_SERVERS"].contains($0.key) }) { _, new in new }
             } catch {
