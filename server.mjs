@@ -2,6 +2,7 @@ import { createServer as http } from 'node:http';
 import { createServer as https } from 'node:https';
 import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createMinutes, pages as minutePages } from './minutes/server.mjs';
 
 const token = () => randomBytes(24).toString('base64url');
 const hostKey = token();
@@ -21,6 +22,7 @@ const files = new Map([
   ['/common.js', ['common.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
 ].map(([route, [file, type]]) => [route, [readFileSync(new URL('./public/' + file, import.meta.url)), type]]));
+const minutes = createMinutes({ hostKey, reply });
 const shares = new Map();
 const limits = new Map();
 const pendingTTL = 100_000;
@@ -71,7 +73,7 @@ function router(isLocal) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; media-src 'self' blob:");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; media-src 'self' blob:; img-src 'self' blob:");
     if (req.headers.host !== new URL(origin).host) return reply(res, 421, { error: '表示された接続先 URL を使ってください。' });
     const path = req.url;
     const method = req.method;
@@ -80,6 +82,11 @@ function router(isLocal) {
       res.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8' });
       return res.end(file[0]);
     }
+    const minutePage = isLocal && method === 'GET' && minutePages.get(path);
+    if (minutePage) {
+      res.writeHead(200, { 'Content-Type': minutePage[1] + '; charset=utf-8' });
+      return res.end(minutePage[0]);
+    }
     if (!path.startsWith('/api/')) return reply(res, 404, { error: 'ページが見つかりません。' });
     if (req.headers.origin && req.headers.origin !== origin) return reply(res, 403, { error: '接続元を確認できません。' });
     if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
@@ -87,6 +94,10 @@ function router(isLocal) {
     }
     prune();
     try {
+      if (path.startsWith('/api/minutes')) {
+        if (!isLocal) return reply(res, 404, { error: '操作が見つかりません。' });
+        if (await minutes(req, res, path, method)) return;
+      }
       if (path.startsWith('/api/room/')) {
         if (!isLocal || req.headers.authorization !== 'Bearer ' + hostKey) return reply(res, 403, { error: '受信画面の起動リンクを開いてください。' });
         if (method === 'GET' && path === '/api/room/state') {

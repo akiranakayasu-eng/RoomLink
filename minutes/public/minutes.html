@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会議録 | RoomLink</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/minutes.css">
+<div id="banner" class="banner" role="status" hidden><span class="dot"></span> 録音中 <span id="elapsed">0:00</span></div>
+<main class="minutes">
+  <header><span class="mark"></span> RoomLink <span class="sub">会議録</span></header>
+  <section class="card">
+    <h1>録音して議事録を作る</h1>
+    <p>会議の音声を録音し、あとで要点・決定事項・TODO・場面ごとの要約にします。全文の文字起こしは補助として別に保存します。</p>
+    <label for="title">会議の名前</label>
+    <input id="title" maxlength="80" placeholder="例: 研究ミーティング">
+    <label for="mic">マイク</label>
+    <select id="mic"></select>
+    <label class="check"><input id="slides" type="checkbox"> スライド・画面を取り込む（変わった場面だけ静止画で保存。動画は残しません）</label>
+    <label class="check"><input id="speak" type="checkbox" checked> 開始時に「録音しています」と音声で知らせる</label>
+    <div class="consent">
+      <p><strong>録音の前に</strong></p>
+      <ul>
+        <li>会議室にいる全員と、オンライン参加者に、録音することと目的（議事録の作成）を知らせてください。</li>
+        <li>録音・画像・議事録はこの PC の中だけに保存されます（<span id="root">…</span>）。音声は <span id="keep">30</span> 日で自動削除されます。</li>
+        <li id="cloud" hidden>要約や文字起こしに外部サービスを使う設定です。音声や文字が外部に送られることも知らせてください。</li>
+        <li>学生の発言や画面には個人情報が含まれることがあります。共有リポジトリやチャットには貼らないでください。</li>
+      </ul>
+      <label class="check"><input id="consent" type="checkbox"> 参加者に録音を知らせました</label>
+    </div>
+    <div class="actions">
+      <button id="start" disabled>録音を始める</button>
+      <button id="stop" class="secondary" hidden>録音を止める</button>
+    </div>
+    <p id="message" role="status"></p>
+  </section>
+  <section class="card">
+    <h2>会議の一覧</h2>
+    <p id="setup" class="notice" hidden></p>
+    <ul id="list"></ul>
+  </section>
+  <section class="card" id="viewer" hidden>
+    <h2 id="viewTitle"></h2>
+    <div class="actions row">
+      <button id="showMinutes" class="secondary">議事録</button>
+      <button id="showTranscript" class="secondary">全文（補助）</button>
+    </div>
+    <pre id="doc"></pre>
+    <div id="thumbs" class="thumbs"></div>
+  </section>
+</main>
+<script type="module" src="/minutes.js"></script>
+</html>

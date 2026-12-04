@@ -40,3 +40,5 @@ ul { margin: 0; padding: 0; list-style: none; }
 li { border-top: 1px solid #34464a; display: flex; gap: 6px; flex-wrap: wrap; padding: 9px 0; }
 li span { width: 100%; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+.button-link { display: block; margin-top: 10px; text-align: center; border: 1px solid #536a6b; border-radius: 9px; padding: 10px; }
