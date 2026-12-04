@@ -33,6 +33,8 @@ export function createMinutes({ hostKey, reply, env = process.env }) {
 
   // 起動時に録音中のまま残った会議は「中断」にする。
   for (const m of listMeetings(root)) if (m.status === 'recording') updateMeta(root, m.id, { status: 'stopped', ended: new Date().toISOString() });
+  // 処理中のまま残った会議は「失敗」に戻して、やり直せるようにする。
+  for (const m of listMeetings(root)) if (m.status === 'processing') updateMeta(root, m.id, { status: 'error', error: '処理の途中で終了しました。もう一度「議事録を作る」を押してください。' });
 
   return async function handle(req, res, path, method) {
     if (!path.startsWith('/api/minutes')) return false;
