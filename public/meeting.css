@@ -1,0 +1,14 @@
+#program { width: 100%; aspect-ratio: 16/9; background: #000; border: 1px solid #34464a; border-radius: 14px; display: block; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+select { width: 100%; min-height: 42px; border: 1px solid #52696c; border-radius: 9px; background: #121b1d; color: inherit; font: inherit; padding: 6px 10px; }
+aside h2:first-child { margin-top: 0; }
+aside .actions { margin-top: 12px; }
+label.check { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
+label.check input, input[type=range] { width: auto; min-height: 0; display: inline-block; }
+input[type=range] { width: 100%; }
+#feeds { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.feed canvas { width: 100%; background: #000; border-radius: 8px; display: block; }
+.feed .name { font-size: .85rem; overflow-wrap: anywhere; }
+.feed .values { font: .8rem ui-monospace, monospace; white-space: pre-line; color: #c5d5d1; }
+.feed .pins { display: flex; gap: 6px; flex-wrap: wrap; }
+.feed .pins button { min-height: 32px; padding: 3px 8px; font-size: .8rem; }

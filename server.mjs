@@ -20,7 +20,19 @@ const files = new Map([
   ['/room.js', ['room.js', 'text/javascript']],
   ['/common.js', ['common.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
+  ['/meeting', ['meeting.html', 'text/html']],
+  ['/meeting.js', ['meeting.js', 'text/javascript']],
+  ['/meeting.css', ['meeting.css', 'text/css']],
+  ['/tracker.js', ['tracker.js', 'text/javascript']],
+  ['/record.js', ['record.js', 'text/javascript']],
+  ['/clock.js', ['clock.js', 'text/javascript']],
 ].map(([route, [file, type]]) => [route, [readFileSync(new URL('./public/' + file, import.meta.url)), type]]));
+// 会議室の PC だけで開くページ
+const localOnly = ['/room', '/room.js', '/meeting', '/meeting.js', '/meeting.css', '/tracker.js', '/record.js', '/clock.js'];
+const basePolicy = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; media-src 'self' blob:";
+// 会議映像のページだけ、顔の検出（MediaPipe）の読み込み先を許可する
+const meetingPolicy = basePolicy +
+  "; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com";
 const shares = new Map();
 const limits = new Map();
 const pendingTTL = 100_000;
@@ -71,12 +83,12 @@ function router(isLocal) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; media-src 'self' blob:");
+    res.setHeader('Content-Security-Policy', isLocal && req.url === '/meeting' ? meetingPolicy : basePolicy);
     if (req.headers.host !== new URL(origin).host) return reply(res, 421, { error: '表示された接続先 URL を使ってください。' });
     const path = req.url;
     const method = req.method;
     const file = files.get(path);
-    if (file && method === 'GET' && (isLocal || !['/room', '/room.js'].includes(path))) {
+    if (file && method === 'GET' && (isLocal || !localOnly.includes(path))) {
       res.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8' });
       return res.end(file[0]);
     }
