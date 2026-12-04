@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoomLink カメラ確認 / Camera check</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #11191c; color: #edf5f2; }
+  body { margin: 0 auto; padding: 16px; max-width: 980px; line-height: 1.5; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 10px 0; }
+  button, select, input[type=number] { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid #536a6b; background: #1a262a; color: inherit; padding: 6px 12px; }
+  button.main { background: #78e6bd; border-color: #78e6bd; color: #132823; font-weight: 650; }
+  button:disabled { opacity: .45; }
+  canvas { width: 100%; background: #000; border-radius: 10px; }
+  textarea { width: 100%; box-sizing: border-box; height: 220px; background: #0b1113; color: inherit; font: 12px ui-monospace, monospace; border: 1px solid #34464a; border-radius: 8px; padding: 8px; }
+  #msg { color: #ffdd96; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<h1>RoomLink カメラ確認 <small>Camera check</small></h1>
+<p>USB カメラ 4 台を同時に映して録画し、この PC の重さを測ります。映像と音声はこの PC の中だけで扱います。<br>
+<small>Shows and records up to 4 USB cameras at once to measure this PC. Video and audio stay on this PC.</small></p>
+
+<div class="row">
+  <button id="find" class="main">1. カメラを探す / Find cameras</button>
+</div>
+<div id="cameras" class="row"></div>
+<div class="row">
+  <label>画質 / Size <select id="size"><option value="854x480">480p</option><option value="640x360">360p</option><option value="1280x720">720p</option></select></label>
+  <label>コマ数 / Frame rate <select id="fps"><option value="15">15fps</option><option value="30">30fps</option></select></label>
+  <label>マイク / Microphone <select id="mic"><option value="">なし / None</option></select></label>
+  <label><input type="checkbox" id="face"> 顔検出の負荷も加える（ネット接続が必要） / Add face detection load (needs internet)</label>
+</div>
+<div class="row">
+  <button id="start" disabled>2. 映す / Start cameras</button>
+  <button id="folder">保存先を選ぶ / Choose folder</button>
+  <button id="record" disabled>3. 録画する / Record</button>
+  <button id="marker" disabled>スライドの区切り / Slide marker</button>
+  <button id="copy" disabled>4. 結果をコピー / Copy result</button>
+</div>
+<div class="row">
+  <label>タスクマネージャーの CPU（録画中の%） / CPU % in Task Manager while recording <input type="number" id="cpu" min="0" max="100" style="width:5em"></label>
+</div>
+<p id="msg" role="status"></p>
+<canvas id="view" width="1280" height="720"></canvas>
+<p>結果 / Result</p>
+<textarea id="report" readonly></textarea>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const view = $('view');
+const draw = view.getContext('2d');
+let fps = 15;
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+
+let cameras = [];   // { label, stream, video, frames, perSecond, lowest, ended }
+let micStream = null;
+let folder = null;
+let recording = null;
+let ticker = null;
+let landmarker = null;
+let log = [];
+const stats = { drawn: 0, fps: 0, lowest: null, longestGap: 0, faceRuns: 0, faceMs: 0, faces: 0, seconds: 0 };
+
+const say = text => { $('msg').textContent = text; };
+const note = text => { log.push(`${new Date().toLocaleTimeString()} ${text}`); say(text); };
+
+$('find').onclick = async () => {
+  try {
+    // 一度許可を取らないと機器名が出ない / Labels appear only after permission
+    for (const kind of [{ video: true }, { audio: true }]) {
+      try { (await navigator.mediaDevices.getUserMedia(kind)).getTracks().forEach(t => t.stop()); }
+      catch (error) { if (kind.video) throw error; }
+    }
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const videos = devices.filter(d => d.kind === 'videoinput');
+    $('cameras').replaceChildren(...videos.map((device, index) => {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = device.deviceId;
+      box.checked = index < 4;
+      box.dataset.label = device.label || `camera ${index + 1}`;
+      label.append(box, ' ', box.dataset.label);
+      return label;
+    }));
+    const mics = devices.filter(d => d.kind === 'audioinput');
+    $('mic').replaceChildren(new Option('なし / None', ''), ...mics.map((d, i) => new Option(d.label || `mic ${i + 1}`, d.deviceId)));
+    if (mics.length) $('mic').selectedIndex = 1;
+    $('start').disabled = !videos.length;
+    say(`カメラ ${videos.length} 台 / ${videos.length} camera(s) found`);
+  } catch (error) {
+    say(`カメラを使えません / Cannot use cameras: ${error.name} ${error.message}`);
+  }
+};
+
+function stopAll() {
+  ticker?.terminate();
+  ticker = null;
+  for (const camera of cameras) camera.stream?.getTracks().forEach(t => t.stop());
+  micStream?.getTracks().forEach(t => t.stop());
+  cameras = [];
+  micStream = null;
+}
+
+$('start').onclick = async () => {
+  $('start').disabled = true;
+  stopAll();
+  log = [];
+  Object.assign(stats, { drawn: 0, fps: 0, lowest: null, longestGap: 0, faceRuns: 0, faceMs: 0, faces: 0, seconds: 0 });
+  const [width, height] = $('size').value.split('x').map(Number);
+  fps = Number($('fps').value);
+  [view.width, view.height] = height >= 720 ? [1280, 720] : [854, 480];
+  const picked = [...$('cameras').querySelectorAll('input:checked')].slice(0, 4);
+  for (const box of picked) {
+    const camera = { label: box.dataset.label, frames: 0, perSecond: 0, lowest: null, ended: false };
+    cameras.push(camera);
+    try {
+      camera.stream = await navigator.mediaDevices.getUserMedia({ video: {
+        deviceId: { exact: box.value }, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps } } });
+      camera.video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, srcObject: camera.stream });
+      await camera.video.play();
+      const count = () => { camera.frames += 1; camera.video.requestVideoFrameCallback(count); };
+      camera.video.requestVideoFrameCallback(count);
+      camera.stream.getVideoTracks()[0].onended = () => { camera.ended = true; note(`映像が止まりました / Video stopped: ${camera.label}`); };
+    } catch (error) {
+      camera.error = `${error.name} ${error.message}`;
+      note(`開けません / Failed to open: ${camera.label} (${error.name})`);
+    }
+  }
+  if ($('mic').value) {
+    try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: $('mic').value } } }); }
+    catch (error) { note(`マイクを開けません / Failed to open microphone: ${error.name}`); }
+  }
+  if ($('face').checked && !landmarker) {
+    say('顔検出を読み込み中 / Loading face detection…');
+    try {
+      const { FaceLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
+      landmarker = await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(`${MP}/wasm`), {
+        baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'IMAGE', numFaces: 4 });
+    } catch (error) {
+      note(`顔検出を読み込めません / Face detection failed to load: ${error.message}`);
+    }
+  }
+  runClock();
+  $('start').disabled = false;
+  $('record').disabled = !cameras.some(c => c.video);
+  $('copy').disabled = false;
+  const open = cameras.filter(c => c.video).length;
+  say(`${open}/${cameras.length} 台を映しています / ${open} of ${cameras.length} running`);
+};
+
+// タイマーは Worker で回す（最小化しても描画と録画を続ける）
+// The timer runs in a worker so drawing and recording continue when minimized
+function runClock() {
+  const code = `setInterval(() => postMessage(0), ${1000 / fps});`;
+  ticker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+  let last = performance.now();
+  let second = last;
+  let faceAt = last;
+  let faceTurn = 0;
+  let warmup = 3;
+  ticker.onmessage = () => {
+    const now = performance.now();
+    if (!warmup) stats.longestGap = Math.max(stats.longestGap, now - last);
+    last = now;
+    draw.fillStyle = '#000';
+    draw.fillRect(0, 0, view.width, view.height);
+    cameras.forEach((camera, i) => {
+      const w = view.width / 2, h = view.height / 2;
+      const x = (i % 2) * w, y = Math.floor(i / 2) * h;
+      if (camera.video && !camera.ended) draw.drawImage(camera.video, x, y, w, h);
+      draw.fillStyle = '#fff';
+      draw.font = '20px system-ui';
+      draw.fillText(`${i + 1} ${camera.label}`, x + 10, y + 28);
+    });
+    stats.drawn += 1;
+    // 顔検出は 0.4 秒ごとに 1 台ずつ（全体で毎秒 2.5 回） / One camera every 0.4 s
+    if (landmarker && $('face').checked && now - faceAt >= 400) {
+      faceAt = now;
+      const live = cameras.filter(c => c.video && !c.ended);
+      if (live.length) {
+        const began = performance.now();
+        const result = landmarker.detect(live[faceTurn++ % live.length].video);
+        stats.faceMs += performance.now() - began;
+        stats.faceRuns += 1;
+        stats.faces = Math.max(stats.faces, result.faceLandmarks.length);
+      }
+    }
+    if (now - second >= 1000) {
+      const elapsed = (now - second) / 1000;
+      second = now;
+      stats.fps = stats.drawn / elapsed;
+      stats.drawn = 0;
+      for (const camera of cameras) {
+        camera.perSecond = camera.frames / elapsed;
+        camera.frames = 0;
+      }
+      if (warmup) warmup -= 1;
+      else {
+        stats.seconds += 1;
+        stats.lowest = Math.min(stats.lowest ?? stats.fps, stats.fps);
+        for (const camera of cameras) camera.lowest = Math.min(camera.lowest ?? camera.perSecond, camera.perSecond);
+      }
+      report();
+    }
+  };
+}
+
+function report() {
+  const n = value => value == null ? '-' : value.toFixed(1);
+  const lines = [
+    `RoomLink camera check ${new Date().toLocaleString()}`,
+    `browser: ${navigator.userAgent}`,
+    `cpu threads: ${navigator.hardwareConcurrency}, memory(GB, browser estimate): ${navigator.deviceMemory ?? '-'}`,
+    `requested: ${$('size').value} ${fps}fps, measured: ${stats.seconds}s`,
+    `CPU (Task Manager): ${$('cpu').value ? $('cpu').value + '%' : '-'}`,
+    `composite fps: now ${n(stats.fps)}, lowest ${n(stats.lowest)}, longest gap ${Math.round(stats.longestGap)}ms`,
+    ...cameras.map((c, i) => {
+      if (!c.video) return `cam${i + 1} ${c.label}: FAILED ${c.error ?? ''}`;
+      const s = c.stream.getVideoTracks()[0].getSettings();
+      return `cam${i + 1} ${c.label}: ${s.width}x${s.height}@${Math.round(s.frameRate ?? 0)} / measured ${n(c.perSecond)}fps, lowest ${n(c.lowest)}${c.ended ? ' STOPPED' : ''}`;
+    }),
+    `face detection: ${stats.faceRuns ? `avg ${n(stats.faceMs / stats.faceRuns)}ms x${stats.faceRuns}, max faces ${stats.faces}` : 'off'}`,
+    `recording: ${recording ? 'running' : 'stopped'}`,
+    ...log.slice(-15),
+  ];
+  $('report').value = lines.join('\n');
+}
+
+$('folder').onclick = async () => {
+  if (!window.showDirectoryPicker) return say('このブラウザは保存先を選べません。ダウンロードに保存します / Saving to Downloads');
+  try {
+    folder = await window.showDirectoryPicker({ mode: 'readwrite' });
+    say(`保存先 / Folder: ${folder.name}`);
+  } catch { /* cancelled */ }
+};
+
+// 保存先があれば 2 秒ごとに書き足す。なければ最後にダウンロード
+// With a folder, append every 2 s; otherwise download at the end
+async function recorderFor(stream, name, options) {
+  const parts = [];
+  const file = folder ? await (await folder.getFileHandle(name, { create: true })).createWritable() : null;
+  const recorder = new MediaRecorder(stream, options);
+  let writes = Promise.resolve();
+  let bytes = 0;
+  recorder.ondataavailable = event => {
+    bytes += event.data.size;
+    if (file) writes = writes.then(() => file.write(event.data)).catch(error => note(`書き込み失敗 / Write failed: ${error.message}`));
+    else parts.push(event.data);
+  };
+  recorder.onerror = event => note(`録画エラー / Recorder error: ${event.error?.message}`);
+  recorder.start(2000);
+  return async () => {
+    if (recorder.state !== 'inactive') {
+      await new Promise(resolve => { recorder.onstop = resolve; recorder.stop(); });
+    }
+    if (file) { await writes; await file.close(); }
+    else download(new Blob(parts, { type: recorder.mimeType }), name);
+    return bytes;
+  };
+}
+
+function download(blob, name) {
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+// 映像・音声・時刻の記録を分けて保存する（あとで要約とスライド整理に使う）
+// Video, audio and timeline are saved separately for later summaries and slides
+async function startRecording() {
+  const pad = v => String(v).padStart(2, '0');
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  const audio = micStream?.getAudioTracks() ?? [];
+  const mixed = new MediaStream([...view.captureStream(fps).getVideoTracks(), ...audio]);
+  const type = ['video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  const stops = [await recorderFor(mixed, `roomlink-${stamp}-video.webm`, { mimeType: type, videoBitsPerSecond: view.width > 854 ? 4_000_000 : 2_000_000 })];
+  if (audio.length) stops.push(await recorderFor(new MediaStream(audio), `roomlink-${stamp}-audio.webm`, { audioBitsPerSecond: 64_000 }));
+  return { stamp, stops, began: performance.now(), startedAt: d.toISOString(), markers: [] };
+}
+
+async function stopRecording() {
+  const done = recording;
+  recording = null;
+  const sizes = [];
+  for (const stop of done.stops) sizes.push(await stop());
+  const timeline = JSON.stringify({ startedAt: done.startedAt, seconds: (performance.now() - done.began) / 1000,
+    cameras: cameras.map(c => c.label), markers: done.markers }, null, 2);
+  const name = `roomlink-${done.stamp}-timeline.json`;
+  if (folder) {
+    const file = await (await folder.getFileHandle(name, { create: true })).createWritable();
+    await file.write(timeline);
+    await file.close();
+  } else download(new Blob([timeline], { type: 'application/json' }), name);
+  note(`録画を保存しました / Saved: video ${(sizes[0] / 1e6).toFixed(1)}MB, audio ${((sizes[1] ?? 0) / 1e6).toFixed(1)}MB, markers ${done.markers.length}`);
+}
+
+$('record').onclick = async () => {
+  $('record').disabled = true;
+  try {
+    if (recording) await stopRecording();
+    else { recording = await startRecording(); note('録画中 / Recording'); }
+  } catch (error) {
+    note(`録画に失敗 / Recording failed: ${error.message}`);
+  }
+  $('record').textContent = recording ? '録画を止める / Stop' : '3. 録画する / Record';
+  $('record').disabled = false;
+  $('marker').disabled = !recording;
+  for (const id of ['start', 'find', 'folder', 'size', 'fps']) $(id).disabled = Boolean(recording);
+  report();
+};
+
+$('marker').onclick = () => {
+  recording.markers.push({ at: (performance.now() - recording.began) / 1000 });
+  note(`区切り ${recording.markers.length} / Marker ${recording.markers.length}`);
+};
+
+$('copy').onclick = async () => {
+  report();
+  try { await navigator.clipboard.writeText($('report').value); say('コピーしました / Copied'); }
+  catch { $('report').select(); say('Ctrl+C でコピー / Press Ctrl+C'); }
+};
+
+addEventListener('beforeunload', event => { if (recording) event.preventDefault(); });
+</script>
+</body>
+</html>

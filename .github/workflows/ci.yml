@@ -12,4 +12,4 @@ jobs:
         with:
           node-version: 22
       - run: node --check server.mjs && node --check minutes/server.mjs && node --check minutes/process.mjs
-      - run: node --test tests/minutes.test.mjs
+      - run: node --test tests/*.test.mjs

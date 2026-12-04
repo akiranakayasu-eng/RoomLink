@@ -34,6 +34,21 @@ M1 iMac を会議室の PC にするための試作です。USB カメラを合�
 
 シグナリングは iMac 上で行い、映像は WebRTC で学生端末から iMac に直接送ります。クラウド中継や映像保存を使いません。HTTPS ポートに届いても映像が来ない場合は、Wi-Fi の端末間通信とファイアウォールの WebRTC 通信を確認してください。セッション終了時は「全停止・コード更新」を押します。
 
+## ブラウザ版（Windows と Mac 共通・開発中）
+
+会議室の PC を Windows にも Mac にもできるブラウザ版です。USB カメラ最大 6 台の表示、口の動きによる自動拡大、固定、録画、画面共有の受付を扱います。実カメラと Windows 実機では未確認です。
+
+1. Node.js 22 以上を入れます。このリポジトリを ZIP でダウンロードして展開します。
+2. Windows は `start-windows.bat`、Mac は `start-mac.command` をダブルクリックします。Edge か Chrome に「会議映像」と「共有モニター」の 2 つのタブが開きます。
+3. 会議映像のタブで「カメラを探す → 選んだカメラを起動」と進み、カメラとマイクを許可します。会議アプリに出すときは「会議映像を別ウィンドウで開く」を押し、そのウィンドウを OBS で取り込みます。
+4. 録画は、先に「保存先を選ぶ」を押すと書き足しながら保存します。映像、音声、区切りと表示切替の時刻を別々のファイルに保存します。
+
+顔の検出には MediaPipe を使い、起動時に cdn.jsdelivr.net と storage.googleapis.com から読み込むためネット接続が必要です。映像と音声は外へ送りません。口の動きのしきい値は Mac アプリの値を初期値にしています。実際の顔で調整してください。
+
+## Windows PC でカメラ 4 台を確認する
+
+Windows を中心にしたブラウザ版の第 1 段です。[check/camera-check.html](check/camera-check.html) をダウンロードして、Edge か Chrome で開きます。インストールは要りません。「カメラを探す → 映す → 録画する → 結果をコピー」の順に進めます。映像、音声、区切りの時刻を別々のファイルに保存します。顔検出の負荷を加える場合はネット接続が必要です。CPU の使用率はブラウザから読めないので、タスクマネージャーの値を入力欄に書き込みます。
+
 ## Mac で顔の追従をテストする
 
 USB ウェブカメラ 1 台をつなぎ、「再検出 → カメラを選択 → 選んだカメラを起動」と進みます。macOS が確認したら、RoomLink のカメラ使用を許可します。「顔と口の動きを確認する」をオンにします。このテストは Node.js、OBS、Yamaha なしで行えます。
@@ -129,6 +144,21 @@ For students to pick a screen without installing anything, you need HTTPS that C
 4. On the teacher side, choose which students to show (up to 4 at once). "Full-screen shared view" sends it to the meeting-room display. To also send it to Zoom etc., share the monitor window or its display from the meeting app.
 
 Signaling runs on the iMac and video goes from the student's device to the iMac directly over WebRTC; no cloud relay or video storage is used. If the HTTPS port is reachable but no video arrives, check the Wi-Fi's device-to-device isolation and the firewall's WebRTC traffic. At the end of a session press "Stop all / refresh code".
+
+### Browser version (Windows and Mac, in development)
+
+A browser version that lets either a Windows PC or a Mac be the room PC. It shows up to six USB cameras, zooms automatically on mouth motion, pins a view, records, and receives screen shares. Not yet tested with real cameras or on Windows.
+
+1. Install Node.js 22 or later. Download this repository as a ZIP and extract it.
+2. Double-click `start-windows.bat` on Windows or `start-mac.command` on a Mac. Edge or Chrome opens two tabs: the meeting video and the share monitor.
+3. In the meeting tab, find and start the cameras and allow camera and microphone. For a meeting app, open the meeting video in a separate window and capture it with OBS.
+4. For recording, choose a folder first so data is written as it goes. Video, audio, and the times of slide markers and view changes are saved as separate files.
+
+Face detection uses MediaPipe, loaded from cdn.jsdelivr.net and storage.googleapis.com, so an internet connection is needed. Video and audio are not sent anywhere. The mouth motion threshold starts at the Mac app's value; tune it with real faces.
+
+### Checking four cameras on a Windows PC
+
+First step of a browser version centred on Windows. Download [check/camera-check.html](check/camera-check.html) and open it in Edge or Chrome. Nothing to install. Go through "Find cameras → Start cameras → Record → Copy result". Video, audio and marker times are saved as separate files. The optional face detection load needs an internet connection. A browser cannot read CPU usage, so type the Task Manager value into the field.
 
 ### Testing face tracking on a Mac
 
