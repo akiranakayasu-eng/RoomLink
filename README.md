@@ -94,6 +94,17 @@ USB ウェブカメラ 1 台をつなぎ、「再検出 → カメラを選択 �
 
 コマンドラインからは `node minutes/process.mjs <会議ID>` でも処理できます。
 
+**Macアプリから会議録を設定する**。`~/Library/Application Support/RoomLink/config.json` の既存の設定に、必要な会議録の項目を文字列で追加してください。Finderから起動すると検索パス（PATH）が短い場合があるため、`whisper-cli`、`ffmpeg`、モデルに絶対パスを使います。アプリは読み込み前にフォルダを0700、ファイルを0600に設定します。外部APIを選ぶ場合は、上の表にあるAPIキーの項目をこのファイルに追加してください。
+
+```json
+{
+  "ROOMLINK_WHISPER_CMD": "/opt/homebrew/bin/whisper-cli -m \"/absolute/path/whisper model.bin\" -l ja -f {wav} -osrt -of {out}",
+  "ROOMLINK_FFMPEG": "/opt/homebrew/bin/ffmpeg",
+  "ROOMLINK_AUDIO_KEEP_DAYS": "30"
+}
+```
+
+
 **録音の知らせ・同意・個人情報**: 録音の前に、会議室とオンラインの参加者全員に、録音すること・目的・保存先を知らせてください。学生が参加する会議は、大学の規程や研究倫理の扱いも確認してください。録音・画像・議事録はこの PC の中だけに保存され、外部 API を使う設定のときだけ音声や文字が外部に送られます。発言や画面には個人情報が含まれることがあるので、リポジトリやチャットに貼らないでください。
 
 ---
@@ -193,6 +204,17 @@ Record meeting audio and, after the meeting, turn it into minutes: key points, d
 4. After stopping, press "Create minutes" in the list. Transcription and summary run in order and produce `minutes.md`.
 
 **Transcription and summary settings (environment variables)**: `ROOMLINK_WHISPER_CMD` (local transcription command, default path; `{wav}` / `{audio}` / `{out}` placeholders, must write `{out}.srt`), `ROOMLINK_STT=openai` + `OPENAI_API_KEY` (external API; audio leaves this PC), `ANTHROPIC_API_KEY` (summary through the Claude API; text leaves this PC; without it the run stops after transcription and leaves `summary-prompt.md` that you can paste into Claude), `ROOMLINK_SUMMARY_MODEL`, `ROOMLINK_MEETINGS_DIR` (default: `~/Library/Application Support/RoomLink/meetings` on Mac, `%APPDATA%\RoomLink\meetings` on Windows), `ROOMLINK_AUDIO_KEEP_DAYS` (default 30; only old audio is deleted, minutes and slides stay), `ROOMLINK_DELETE_AUDIO=1` (delete audio right after the minutes are made). You can also run `node minutes/process.mjs <meeting-id>`.
+
+**Configure minutes in the Mac app**. Add the settings you need as strings in `~/Library/Application Support/RoomLink/config.json`, alongside any existing settings. Apps started from Finder may have a short PATH, so use absolute paths for `whisper-cli`, `ffmpeg`, and the model. Before reading the file, the app sets the folder mode to 0700 and the file mode to 0600. To use an external API, add the API key fields listed above to this file.
+
+```json
+{
+  "ROOMLINK_WHISPER_CMD": "/opt/homebrew/bin/whisper-cli -m \"/absolute/path/whisper model.bin\" -l ja -f {wav} -osrt -of {out}",
+  "ROOMLINK_FFMPEG": "/opt/homebrew/bin/ffmpeg",
+  "ROOMLINK_AUDIO_KEEP_DAYS": "30"
+}
+```
+
 
 **Notice, consent and privacy**: Before recording, tell everyone in the room and online that it is recorded, why, and where it is stored. For meetings with students, check your university's rules and research-ethics requirements. Recordings, images and minutes stay on this PC; audio or text leaves it only if you configure an external API. Remarks and screens may contain personal information, so do not paste them into repositories or chats.
 
