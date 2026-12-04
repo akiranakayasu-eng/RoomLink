@@ -34,6 +34,10 @@ M1 iMac を会議室の PC にするための試作です。USB カメラを合�
 
 シグナリングは iMac 上で行い、映像は WebRTC で学生端末から iMac に直接送ります。クラウド中継や映像保存を使いません。HTTPS ポートに届いても映像が来ない場合は、Wi-Fi の端末間通信とファイアウォールの WebRTC 通信を確認してください。セッション終了時は「全停止・コード更新」を押します。
 
+## Windows PC でカメラ 4 台を確認する
+
+Windows を中心にしたブラウザ版の第 1 段です。[check/camera-check.html](check/camera-check.html) をダウンロードして、Edge か Chrome で開きます。インストールは要りません。「カメラを探す → 映す → 録画する → 結果をコピー」の順に進めます。映像、音声、区切りの時刻を別々のファイルに保存します。顔検出の負荷を加える場合はネット接続が必要です。CPU の使用率はブラウザから読めないので、タスクマネージャーの値を入力欄に書き込みます。
+
 ## Mac で顔の追従をテストする
 
 USB ウェブカメラ 1 台をつなぎ、「再検出 → カメラを選択 → 選んだカメラを起動」と進みます。macOS が確認したら、RoomLink のカメラ使用を許可します。「顔と口の動きを確認する」をオンにします。このテストは Node.js、OBS、Yamaha なしで行えます。
@@ -103,6 +107,10 @@ For students to pick a screen without installing anything, you need HTTPS that C
 4. On the teacher side, choose which students to show (up to 4 at once). "Full-screen shared view" sends it to the meeting-room display. To also send it to Zoom etc., share the monitor window or its display from the meeting app.
 
 Signaling runs on the iMac and video goes from the student's device to the iMac directly over WebRTC; no cloud relay or video storage is used. If the HTTPS port is reachable but no video arrives, check the Wi-Fi's device-to-device isolation and the firewall's WebRTC traffic. At the end of a session press "Stop all / refresh code".
+
+### Checking four cameras on a Windows PC
+
+First step of a browser version centred on Windows. Download [check/camera-check.html](check/camera-check.html) and open it in Edge or Chrome. Nothing to install. Go through "Find cameras → Start cameras → Record → Copy result". Video, audio and marker times are saved as separate files. The optional face detection load needs an internet connection. A browser cannot read CPU usage, so type the Task Manager value into the field.
 
 ### Testing face tracking on a Mac
 
