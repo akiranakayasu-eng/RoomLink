@@ -1,5 +1,5 @@
 // 会議録の保存先と、会議フォルダの読み書き。依存パッケージなし。
-import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync, statSync, appendFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync, statSync, appendFileSync, renameSync, truncateSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -37,7 +37,10 @@ export function readMeta(root, id) {
 }
 
 export function writeMeta(root, id, meta) {
-  writeFileSync(join(meetingDir(root, id), 'meeting.json'), JSON.stringify(meta, null, 2), { mode: 0o600 });
+  const file = join(meetingDir(root, id), 'meeting.json');
+  const pending = file + '.tmp';
+  writeFileSync(pending, JSON.stringify(meta, null, 2), { mode: 0o600 });
+  renameSync(pending, file);
 }
 
 export function updateMeta(root, id, patch) {
@@ -52,11 +55,21 @@ export function listMeetings(root) {
     .sort((a, b) => b.started.localeCompare(a.started));
 }
 
-export function appendAudio(root, id, buffer) {
+export function appendAudio(root, id, seq, buffer) {
   const meta = readMeta(root, id);
+  const next = meta?.audioChunks ?? 0;
+  if (!Number.isSafeInteger(seq) || seq < 0) throw new Error('録音断片の番号が正しくありません。');
+  if (meta && seq < next) return meta;
   if (!meta || meta.status !== 'recording') throw new Error('この会議は録音中ではありません。');
-  appendFileSync(join(meetingDir(root, id), 'audio.webm'), buffer, { mode: 0o600 });
-  return updateMeta(root, id, { audioBytes: meta.audioBytes + buffer.length });
+  if (seq !== next) throw new Error(`録音断片 ${next} を先に送ってください。`);
+
+  const audio = join(meetingDir(root, id), 'audio.webm');
+  const size = existsSync(audio) ? statSync(audio).size : 0;
+  if (size < meta.audioBytes) throw new Error('保存済みの録音が欠けています。');
+  // If a write failed before its metadata was committed, retry from the last committed byte.
+  if (size > meta.audioBytes) truncateSync(audio, meta.audioBytes);
+  appendFileSync(audio, buffer, { mode: 0o600 });
+  return updateMeta(root, id, { audioBytes: meta.audioBytes + buffer.length, audioChunks: next + 1 });
 }
 
 export function readSlides(root, id) {

@@ -78,12 +78,18 @@ writeFileSync(out + '.srt', '1\\n00:00:02,000 --> 00:00:05,000\\n来週までに
     assert.equal((await call('/minutes')).status, 200);
     assert.equal((await call('/api/minutes/start', { method: 'POST', body: '{"title":"t"}' })).status, 400); // 同意なし
     const meeting = await (await call('/api/minutes/start', { method: 'POST', body: JSON.stringify({ title: '週次', consent: true }) })).json();
-    assert.equal((await call(`/api/minutes/${meeting.id}/audio`, { method: 'POST', body: Buffer.from('OGGDATA') })).status, 200);
+    assert.equal((await call(`/api/minutes/${meeting.id}/audio?seq=0`, { method: 'POST', body: Buffer.from('OGGDATA') })).status, 200);
+    assert.equal((await call(`/api/minutes/${meeting.id}/audio?seq=2`, { method: 'POST', body: Buffer.from('gap') })).status, 400);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await call(`/api/minutes/${meeting.id}/audio?seq=1`, { method: 'POST', body: Buffer.from('x') });
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).bytes, 8);
+    }
     assert.equal((await call(`/api/minutes/${meeting.id}/slide?t=5000`, { method: 'POST', body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) })).status, 200);
     assert.equal((await call(`/api/minutes/${meeting.id}/slide?t=6000`, { method: 'POST', body: Buffer.from('notjpeg') })).status, 400);
     assert.equal((await call(`/api/minutes/${meeting.id}/process`, { method: 'POST' })).status, 409); // 録音中
-    await call(`/api/minutes/${meeting.id}/stop`, { method: 'POST' });
-    assert.equal((await call(`/api/minutes/${meeting.id}/audio`, { method: 'POST', body: Buffer.from('x') })).status, 400); // 停止後
+    await call(`/api/minutes/${meeting.id}/stop`, { method: 'POST', body: '{"audioChunks":2}' });
+    assert.equal((await call(`/api/minutes/${meeting.id}/audio?seq=0`, { method: 'POST', body: Buffer.from('x') })).status, 200); // 保存済みの断片は停止後も重複しない
     assert.equal((await call(`/api/minutes/${meeting.id}/process`, { method: 'POST' })).status, 202);
     let status;
     for (let i = 0; i < 50; i++) { status = (await (await call('/api/minutes/' + meeting.id)).json()).status; if (status !== 'processing' && status !== 'stopped') break; await new Promise(r => setTimeout(r, 200)); }
@@ -95,5 +101,9 @@ writeFileSync(out + '.srt', '1\\n00:00:02,000 --> 00:00:05,000\\n来週までに
     assert.match(transcript, /\*\*\[1:00\]\*\* 予算は承認されました/);
     assert.equal((await call(`/api/minutes/${meeting.id}/file/..%2Fmeeting.json`)).status, 404);
     assert.equal((await call('/api/minutes/' + meeting.id, { method: 'DELETE' })).status, 200);
+    const incomplete = await (await call('/api/minutes/start', { method: 'POST', body: '{"consent":true}' })).json();
+    const stopped = await (await call(`/api/minutes/${incomplete.id}/stop`, { method: 'POST', body: '{"audioChunks":1}' })).json();
+    assert.equal(stopped.audioIncomplete, true);
+    assert.equal((await call(`/api/minutes/${incomplete.id}/process`, { method: 'POST' })).status, 409);
   } finally { server.kill(); api.close(); }
 });
