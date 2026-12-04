@@ -72,6 +72,32 @@ USB ウェブカメラ 1 台をつなぎ、「再検出 → カメラを選択 �
 
 正式導入前に、M1 iMac・実カメラ 4〜6 台・Yamaha・学生用 Wi-Fi の組み合わせで、映像の連続動作、発話の切り替え、複数人共有を確認してください。今の合成は USB カメラの一覧と話者 1 人の表示に対応します。THETA X の全天球展開と話者を複数人拡大するレイアウトは今後の実装です。
 
+## 会議録（録音 → 議事録）
+
+会議の音声を録音し、会議のあとに「要点・決定事項・TODO・場面ごとの要約」の議事録にします。一言一句の文字起こしではなく要約が中心で、全文は `transcript.md` に補助として別に保存します。映像は保存せず、スライドや画面は「変わった場面の静止画」だけを時刻つきで保存します。Windows でも Mac でも、Node.js 22 以上と Chrome/Edge があれば動きます（Mac アプリは不要）。
+
+1. `node server.mjs` を実行し、受信画面の「会議録（録音・議事録）」を押します（会議録はこの PC の 127.0.0.1 でだけ開けます。学生用の LAN 側からは使えません）。
+2. 会議の名前とマイク（Yamaha など）を選びます。スライドも残すときは「スライド・画面を取り込む」にチェックし、録音の開始時に共有する画面（会議の資料を映している画面）を選びます。
+3. 「参加者に録音を知らせました」にチェックして「録音を始める」。録音中は画面の上に赤い「録音中」の帯が出ます。開始時に「この会議は録音されています」と音声でも知らせます。
+4. 録音を止めたら、一覧の「議事録を作る」を押します。文字起こし → 要約の順に自動で進み、`minutes.md` ができます。
+
+**文字起こしと要約の設定（環境変数）**
+
+| 変数 | 内容 |
+| --- | --- |
+| `ROOMLINK_WHISPER_CMD` | ローカルの文字起こしコマンド（既定）。例: `whisper-cli -m ggml-large-v3-turbo.bin -l ja -f {wav} -osrt -of {out}`。`{wav}`（16kHz の wav に変換、要 ffmpeg）・`{audio}`・`{out}` が使えます。結果は `{out}.srt` に出してください |
+| `ROOMLINK_STT=openai` と `OPENAI_API_KEY` | 外部 API で文字起こしする場合（音声が外部に送られます） |
+| `ANTHROPIC_API_KEY` | 要約に Claude API を使います（文字が外部に送られます）。未設定なら文字起こしまでで止まり、`summary-prompt.md`（Claude に貼れる文章）が残ります。モデルは `ROOMLINK_SUMMARY_MODEL` |
+| `ROOMLINK_MEETINGS_DIR` | 保存先。既定は Mac: `~/Library/Application Support/RoomLink/meetings`、Windows: `%APPDATA%\RoomLink\meetings` |
+| `ROOMLINK_AUDIO_KEEP_DAYS` | 音声の保存日数（既定 30。過ぎた音声だけを自動で削除し、議事録とスライドは残します） |
+| `ROOMLINK_DELETE_AUDIO=1` | 議事録ができたらすぐ音声を削除します |
+
+コマンドラインからは `node minutes/process.mjs <会議ID>` でも処理できます。
+
+**録音の知らせ・同意・個人情報**: 録音の前に、会議室とオンラインの参加者全員に、録音すること・目的・保存先を知らせてください。学生が参加する会議は、大学の規程や研究倫理の扱いも確認してください。録音・画像・議事録はこの PC の中だけに保存され、外部 API を使う設定のときだけ音声や文字が外部に送られます。発言や画面には個人情報が含まれることがあるので、リポジトリやチャットに貼らないでください。
+
+---
+
 ## ソースから実行・ビルドする
 
 macOS の Command Line Tools と Node.js 22 以上を使用します。依存パッケージのインストールは不要です。
@@ -156,6 +182,21 @@ Connect one USB webcam and go through "Re-detect -> Choose camera -> Start chose
 4. In OBS Studio use "macOS Screen Capture" to pick the `RoomLink` meeting-video window and start the OBS virtual camera; choose OBS Virtual Camera as the camera in the meeting app. OBS may need screen recording and virtual camera permissions. [OBS virtual camera guide](https://obsproject.com/kb/virtual-camera-guide)
 
 Before real deployment, verify continuous operation, speaker switching and multi-person sharing with the actual combination: M1 iMac, 4-6 real cameras, Yamaha and the student Wi-Fi. The current composition supports the USB camera list and showing one speaker. Unwrapping THETA X 360-degree video and layouts that zoom on several speakers are future work.
+
+### Minutes (recording → minutes)
+
+Record meeting audio and, after the meeting, turn it into minutes: key points, decisions, TODOs and a scene-by-scene summary. The focus is the summary rather than a verbatim transcript; the full text is kept separately in `transcript.md` as a reference. No video is stored; slides and screens are saved only as still images of the moments they change, with timestamps. Works on Windows and Mac with Node.js 22+ and Chrome/Edge (the Mac app is not required).
+
+1. Run `node server.mjs` and press "Minutes (record / minutes)" on the receiving monitor. The minutes page opens only on this PC's 127.0.0.1, never on the student-facing LAN side.
+2. Enter a meeting name and pick the microphone (e.g. the Yamaha). To keep slides, tick "Capture slides / screen" and choose the screen showing the meeting material when recording starts.
+3. Tick "I told the participants this is recorded" and press "Start recording". A red "Recording" bar stays on top, and an audio notice ("This meeting is being recorded") plays at the start.
+4. After stopping, press "Create minutes" in the list. Transcription and summary run in order and produce `minutes.md`.
+
+**Transcription and summary settings (environment variables)**: `ROOMLINK_WHISPER_CMD` (local transcription command, default path; `{wav}` / `{audio}` / `{out}` placeholders, must write `{out}.srt`), `ROOMLINK_STT=openai` + `OPENAI_API_KEY` (external API; audio leaves this PC), `ANTHROPIC_API_KEY` (summary through the Claude API; text leaves this PC; without it the run stops after transcription and leaves `summary-prompt.md` that you can paste into Claude), `ROOMLINK_SUMMARY_MODEL`, `ROOMLINK_MEETINGS_DIR` (default: `~/Library/Application Support/RoomLink/meetings` on Mac, `%APPDATA%\RoomLink\meetings` on Windows), `ROOMLINK_AUDIO_KEEP_DAYS` (default 30; only old audio is deleted, minutes and slides stay), `ROOMLINK_DELETE_AUDIO=1` (delete audio right after the minutes are made). You can also run `node minutes/process.mjs <meeting-id>`.
+
+**Notice, consent and privacy**: Before recording, tell everyone in the room and online that it is recorded, why, and where it is stored. For meetings with students, check your university's rules and research-ethics requirements. Recordings, images and minutes stay on this PC; audio or text leaves it only if you configure an external API. Remarks and screens may contain personal information, so do not paste them into repositories or chats.
+
+---
 
 ### Run or build from source
 

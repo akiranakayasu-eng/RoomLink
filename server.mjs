@@ -2,6 +2,7 @@ import { createServer as http } from 'node:http';
 import { createServer as https } from 'node:https';
 import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createMinutes, pages as minutePages } from './minutes/server.mjs';
 
 const token = () => randomBytes(24).toString('base64url');
 const hostKey = token();
@@ -27,9 +28,10 @@ const files = new Map([
   ['/record.js', ['record.js', 'text/javascript']],
   ['/clock.js', ['clock.js', 'text/javascript']],
 ].map(([route, [file, type]]) => [route, [readFileSync(new URL('./public/' + file, import.meta.url)), type]]));
+const minutes = createMinutes({ hostKey, reply });
 // 会議室の PC だけで開くページ
 const localOnly = ['/room', '/room.js', '/meeting', '/meeting.js', '/meeting.css', '/tracker.js', '/record.js', '/clock.js'];
-const basePolicy = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; media-src 'self' blob:";
+const basePolicy = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; media-src 'self' blob:; img-src 'self' blob:";
 // 会議映像のページだけ、顔の検出（MediaPipe）の読み込み先を許可する
 const meetingPolicy = basePolicy +
   "; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com";
@@ -92,6 +94,11 @@ function router(isLocal) {
       res.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8' });
       return res.end(file[0]);
     }
+    const minutePage = isLocal && method === 'GET' && minutePages.get(path);
+    if (minutePage) {
+      res.writeHead(200, { 'Content-Type': minutePage[1] + '; charset=utf-8' });
+      return res.end(minutePage[0]);
+    }
     if (!path.startsWith('/api/')) return reply(res, 404, { error: 'ページが見つかりません。' });
     if (req.headers.origin && req.headers.origin !== origin) return reply(res, 403, { error: '接続元を確認できません。' });
     if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
@@ -99,6 +106,10 @@ function router(isLocal) {
     }
     prune();
     try {
+      if (path.startsWith('/api/minutes')) {
+        if (!isLocal) return reply(res, 404, { error: '操作が見つかりません。' });
+        if (await minutes(req, res, path, method)) return;
+      }
       if (path.startsWith('/api/room/')) {
         if (!isLocal || req.headers.authorization !== 'Bearer ' + hostKey) return reply(res, 403, { error: '受信画面の起動リンクを開いてください。' });
         if (method === 'GET' && path === '/api/room/state') {
