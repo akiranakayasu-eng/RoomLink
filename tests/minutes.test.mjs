@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, utimesSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseSrt, splitCommand, clock, buildPrompt } from '../minutes/process.mjs';
 import { createMeeting, purgeOldAudio, listMeetings, readMeta, updateMeta } from '../minutes/store.mjs';
 import { createMinutes } from '../minutes/server.mjs';
@@ -27,8 +28,9 @@ test('prompt carries timestamps, slides and the no-invention rule', () => {
   assert.match(p, /書かない/);
 });
 
-test('purgeOldAudio removes only old audio', () => {
+test('purgeOldAudio removes only old audio', t => {
   const root = mkdtempSync(join(tmpdir(), 'rl-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const m = createMeeting(root, 'x');
   const audio = join(root, m.id, 'audio.webm');
   writeFileSync(audio, 'a');
@@ -42,16 +44,38 @@ test('purgeOldAudio removes only old audio', () => {
   assert.equal(listMeetings(root).length, 1);
 });
 
-test('a meeting left in processing can be run again after a restart', () => {
+test('a meeting left in processing can be run again after a restart', t => {
   const root = mkdtempSync(join(tmpdir(), 'rl-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const m = createMeeting(root, 'x');
   updateMeta(root, m.id, { status: 'processing' });
   createMinutes({ hostKey: 'k', reply() {}, env: { ROOMLINK_MEETINGS_DIR: root } });
   assert.equal(readMeta(root, m.id).status, 'error');
 });
 
-test('end to end: record, slide, process, minutes.md; non-local and no-key are refused', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rl-e2e-'));
+test('the minutes CLI processes a recording in a directory with spaces', t => {
+  const root = mkdtempSync(join(tmpdir(), 'roomlink cli '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { id } = createMeeting(root, 'CLI test');
+  writeFileSync(join(root, id, 'audio.webm'), 'fixture');
+  updateMeta(root, id, { status: 'stopped' });
+  const fake = join(root, 'fake whisper.mjs');
+  writeFileSync(fake, `import { writeFileSync } from 'node:fs';
+writeFileSync(process.argv[2] + '.srt', '1\\n00:00:00,000 --> 00:00:01,000\\nHello from CLI\\n');`);
+  const script = fileURLToPath(new URL('../minutes/process.mjs', import.meta.url));
+  execFileSync(process.execPath, [script, id], {
+    cwd: root,
+    timeout: 15_000,
+    env: { ...process.env, ROOMLINK_MEETINGS_DIR: root, ROOMLINK_STT: 'local',
+      ROOMLINK_DELETE_AUDIO: '0', ANTHROPIC_API_KEY: '',
+      ROOMLINK_WHISPER_CMD: `"${process.execPath}" "${fake}" {out}` },
+  });
+  assert.equal(readMeta(root, id).status, 'transcribed');
+  assert.match(readFileSync(join(root, id, 'transcript.md'), 'utf8'), /Hello from CLI/);
+});
+
+test('end to end: record, slide, process, minutes.md; non-local and no-key are refused', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'rl e2e '));
   const fake = join(dir, 'fake-whisper.mjs');
   writeFileSync(fake, `import {writeFileSync} from 'node:fs'; const out = process.argv[2];
 writeFileSync(out + '.srt', '1\\n00:00:02,000 --> 00:00:05,000\\n来週までに資料を作ります\\n\\n2\\n00:01:00,000 --> 00:01:04,000\\n予算は承認されました\\n');`);
@@ -67,13 +91,16 @@ writeFileSync(out + '.srt', '1\\n00:00:02,000 --> 00:00:05,000\\n来週までに
   await new Promise(r => api.listen(0, '127.0.0.1', r));
   const port = 18700 + Math.floor(Math.random() * 500);
   const env = { ...process.env, ROOMLINK_LOCAL_PORT: String(port), ROOMLINK_MEETINGS_DIR: join(dir, 'm'),
-    ROOMLINK_WHISPER_CMD: `node ${fake} {out}`, ANTHROPIC_API_KEY: 'test', ROOMLINK_ANTHROPIC_URL: 'http://127.0.0.1:' + api.address().port };
-  const server = spawn(process.execPath, ['server.mjs'], { env, cwd: new URL('..', import.meta.url).pathname });
-  const line = await new Promise((resolve, reject) => { server.stdout.once('data', d => resolve(d.toString())); server.once('exit', () => reject(new Error('exit'))); });
-  const key = JSON.parse(line).room.split('#')[1];
-  const base = 'http://127.0.0.1:' + port;
-  const call = (path, init = {}) => fetch(base + path, { ...init, headers: { Authorization: 'Bearer ' + key, 'Sec-Fetch-Site': 'same-origin', ...init.headers } });
+    ROOMLINK_URL: '', ROOMLINK_STT: 'local', ROOMLINK_DELETE_AUDIO: '0',
+    ROOMLINK_WHISPER_CMD: `"${process.execPath}" "${fake}" {out}`, ANTHROPIC_API_KEY: 'test', ROOMLINK_ANTHROPIC_URL: 'http://127.0.0.1:' + api.address().port };
+  const server = spawn(process.execPath, ['server.mjs'], { env, cwd: new URL('..', import.meta.url) });
+  const stopped = new Promise(resolve => server.once('close', resolve));
+  t.after(async () => { await stopped; rmSync(dir, { recursive: true, force: true }); });
   try {
+    const line = await new Promise((resolve, reject) => { server.stdout.once('data', d => resolve(d.toString())); server.once('exit', () => reject(new Error('exit'))); });
+    const key = JSON.parse(line).room.split('#')[1];
+    const base = 'http://127.0.0.1:' + port;
+    const call = (path, init = {}) => fetch(base + path, { ...init, headers: { Authorization: 'Bearer ' + key, 'Sec-Fetch-Site': 'same-origin', ...init.headers } });
     assert.equal((await fetch(base + '/api/minutes/list')).status, 403);
     assert.equal((await call('/minutes')).status, 200);
     assert.equal((await call('/api/minutes/start', { method: 'POST', body: '{"title":"t"}' })).status, 400); // 同意なし
