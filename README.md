@@ -32,7 +32,14 @@ M1 iMac を会議室の PC にするための試作です。USB カメラを合�
 3. RoomLink を再起動して「共有モニターを開く」を押します。受信モニターに表示された HTTPS のリンクと接続コードを学生に案内します。学生は表示名とコードを入力して共有画面を選びます。
 4. 教員側で表示する学生を選びます。同時表示は最大 4 画面です。「共有画面を全画面に」で会議室の画面へ出せます。Zoom 等にも出す場合は、会議アプリの画面共有で受信モニターのウィンドウまたは表示先ディスプレイを選びます。
 
-シグナリングは iMac 上で行い、映像は WebRTC で学生端末から iMac に直接送ります。クラウド中継や映像保存を使いません。HTTPS ポートに届いても映像が来ない場合は、Wi-Fi の端末間通信とファイアウォールの WebRTC 通信を確認してください。セッション終了時は「全停止・コード更新」を押します。
+シグナリングは iMac 上で行い、映像は WebRTC で学生端末から iMac に直接送ります。既定では中継を使わず、映像は保存しません。HTTPS ポートに届いても映像が来ない場合は、Wi-Fi の端末間通信とファイアウォールの WebRTC 通信を確認してください。セッション終了時は「全停止・コード更新」を押します。
+
+直接接続が難しいネットワークでは、任意で `ROOMLINK_ICE_SERVERS` に管理者が指定したSTUN/TURNサーバーのJSON配列を設定できます。未設定時は空配列です。以下はダミーの環境変数の例です。Macアプリの `config.json` では、同じ配列をJSON文字列として設定します。TURNの認証情報は正しい接続コードを持つブラウザに渡るため、共有用に発行した認証情報を使ってください。
+
+```sh
+ROOMLINK_ICE_SERVERS='[{"urls":"stun:stun.example.invalid:3478"},{"urls":["turn:turn.example.invalid:3478?transport=tcp"],"username":"example-user","credential":"example-password"}]' node server.mjs
+```
+
 
 ## ブラウザ版（Windows と Mac 共通・開発中）
 
@@ -143,7 +150,14 @@ For students to pick a screen without installing anything, you need HTTPS that C
 3. Restart RoomLink and press "Open sharing monitor". Give students the HTTPS link and connection code shown on the monitor; they enter a display name and the code, then choose a screen to share.
 4. On the teacher side, choose which students to show (up to 4 at once). "Full-screen shared view" sends it to the meeting-room display. To also send it to Zoom etc., share the monitor window or its display from the meeting app.
 
-Signaling runs on the iMac and video goes from the student's device to the iMac directly over WebRTC; no cloud relay or video storage is used. If the HTTPS port is reachable but no video arrives, check the Wi-Fi's device-to-device isolation and the firewall's WebRTC traffic. At the end of a session press "Stop all / refresh code".
+Signaling runs on the iMac and video goes from the student's device to the iMac over WebRTC. By default there is no relay, and video is never stored. If the HTTPS port is reachable but no video arrives, check the Wi-Fi's device-to-device isolation and the firewall's WebRTC traffic. At the end of a session press "Stop all / refresh code".
+
+On networks where direct connections are difficult, set `ROOMLINK_ICE_SERVERS` to a JSON array of STUN/TURN servers provided by your administrator. The default is an empty array. This example uses placeholders. In the Mac app's `config.json`, set the same array as a JSON string. Browsers with the correct join code receive the TURN credentials, so use credentials issued for sharing.
+
+```sh
+ROOMLINK_ICE_SERVERS='[{"urls":"stun:stun.example.invalid:3478"},{"urls":["turn:turn.example.invalid:3478?transport=tcp"],"username":"example-user","credential":"example-password"}]' node server.mjs
+```
+
 
 ### Browser version (Windows and Mac, in development)
 

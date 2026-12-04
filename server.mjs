@@ -14,6 +14,31 @@ const lan = process.env.ROOMLINK_URL ? new URL(process.env.ROOMLINK_URL) : null;
 if (lan && (lan.protocol !== 'https:' || lan.username || lan.password || lan.pathname !== '/' || lan.search || lan.hash)) {
   throw new Error('ROOMLINK_URL には https:// で始まるオリジンを指定してください。');
 }
+function parseIceServers(raw) {
+  if (raw === undefined) return [];
+  const invalid = () => new Error('ROOMLINK_ICE_SERVERS は urls と任意の username / credential を含む ICE サーバーの JSON 配列にしてください。');
+  let entries;
+  try { entries = JSON.parse(raw); } catch { throw invalid(); }
+  if (!Array.isArray(entries)) throw invalid();
+  const iceUrl = /^(stuns?|turns?):(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::([0-9]+))?(\?transport=(?:udp|tcp))?$/i;
+  return entries.map(entry => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+        Object.keys(entry).some(key => !['urls', 'username', 'credential'].includes(key))) throw invalid();
+    const { urls, username, credential } = entry;
+    const list = Array.isArray(urls) ? urls : [urls];
+    if (!list.length || list.some(url => {
+      const match = typeof url === 'string' && iceUrl.exec(url);
+      if (!match || (match[3] && (Number(match[3]) < 1 || Number(match[3]) > 65535)) ||
+          (match[4] && /^stun/i.test(match[1]))) return true;
+      try { new URL('http://' + match[2]); } catch { return true; }
+      return false;
+    })) throw invalid();
+    if ([username, credential].some(value => value !== undefined && typeof value !== 'string')) throw invalid();
+    return { urls, ...(username !== undefined && { username }), ...(credential !== undefined && { credential }) };
+  });
+}
+
+const iceServers = parseIceServers(process.env.ROOMLINK_ICE_SERVERS);
 const files = new Map([
   ['/', ['student.html', 'text/html']],
   ['/room', ['room.html', 'text/html']],
@@ -79,6 +104,14 @@ function description(sdp, type) {
     sdp.sdp.startsWith('v=0') ? { type, sdp: sdp.sdp } : null;
 }
 
+function withinRateLimit(req, scope) {
+  const key = scope + ':' + req.socket.remoteAddress;
+  const attempts = limits.get(key) || { count: 0, until: Date.now() + 60_000 };
+  attempts.count += 1;
+  limits.set(key, attempts);
+  return attempts.count <= 12;
+}
+
 function router(isLocal) {
   const origin = isLocal ? localOrigin : lan.origin;
   return async (req, res) => {
@@ -114,7 +147,7 @@ function router(isLocal) {
         if (!isLocal || req.headers.authorization !== 'Bearer ' + hostKey) return reply(res, 403, { error: '受信画面の起動リンクを開いてください。' });
         if (method === 'GET' && path === '/api/room/state') {
           hostSeen = Date.now();
-          return reply(res, 200, { pin, sender: (lan?.origin || localOrigin) + '/', local: !lan, maxActive,
+          return reply(res, 200, { pin, sender: (lan?.origin || localOrigin) + '/', local: !lan, maxActive, iceServers,
             shares: [...shares.values()].map(({ id, name, offer, answer }) => ({
               id, name, active: Boolean(answer), ...(!answer && { offer }),
             })) });
@@ -138,12 +171,14 @@ function router(isLocal) {
           return reply(res, 200, {});
         }
       }
+      if (method === 'POST' && path === '/api/ice-servers') {
+        if (!withinRateLimit(req, 'ice')) return reply(res, 429, { error: '1分後にもう一度お試しください。' });
+        const { pin: submittedPin } = await body(req);
+        if (submittedPin !== pin) return reply(res, 403, { error: '会議室の接続コードを確認してください。' });
+        return reply(res, 200, { iceServers });
+      }
       if (method === 'POST' && path === '/api/shares') {
-        const ip = req.socket.remoteAddress;
-        const attempts = limits.get(ip) || { count: 0, until: Date.now() + 60_000 };
-        attempts.count += 1;
-        limits.set(ip, attempts);
-        if (attempts.count > 12) return reply(res, 429, { error: '1分後にもう一度お試しください。' });
+        if (!withinRateLimit(req, 'shares')) return reply(res, 429, { error: '1分後にもう一度お試しください。' });
         const data = await body(req);
         const offer = description(data.offer, 'offer');
         const name = typeof data.name === 'string' ? data.name.trim() : '';

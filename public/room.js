@@ -18,9 +18,9 @@ function close(id) {
   stage.dataset.count = displays.size;
 }
 
-async function show(share) {
+async function show(share, iceServers) {
   if (displays.has(share.id)) return;
-  const peer = new RTCPeerConnection({ iceServers: [] });
+  const peer = new RTCPeerConnection({ iceServers });
   const figure = document.createElement('figure');
   const video = document.createElement('video');
   video.autoplay = video.playsInline = video.muted = true;
@@ -49,7 +49,7 @@ async function show(share) {
   }
 }
 
-function item(share, full) {
+function item(share, full, iceServers) {
   const row = document.createElement('li');
   const label = document.createElement('span');
   label.textContent = share.name + (share.active ? ' · 表示中' : ' · 承認待ち');
@@ -58,7 +58,7 @@ function item(share, full) {
     const approve = document.createElement('button');
     approve.textContent = '表示する';
     approve.disabled = full || displays.has(share.id);
-    approve.onclick = () => { approve.disabled = true; void show(share); };
+    approve.onclick = () => { approve.disabled = true; void show(share, iceServers); };
     row.append(approve);
   }
   const stop = document.createElement('button');
@@ -105,7 +105,7 @@ async function poll() {
       const signature = JSON.stringify(rows.map(share => [share.id, share.active, displays.has(share.id)]));
       if (queue.dataset.signature !== signature) {
         queue.dataset.signature = signature;
-        queue.replaceChildren(...rows.map(share => item(share, displays.size >= state.maxActive)));
+        queue.replaceChildren(...rows.map(share => item(share, displays.size >= state.maxActive, state.iceServers)));
       }
       $('#pin').textContent = state.pin;
       $('#sender').href = state.sender;
