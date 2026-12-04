@@ -9,6 +9,7 @@ const pub = name => readFileSync(new URL('./public/' + name, import.meta.url));
 export const pages = new Map([
   ['/minutes', [pub('minutes.html'), 'text/html']],
   ['/minutes.js', [pub('minutes.js'), 'text/javascript']],
+  ['/audio-queue.mjs', [pub('audio-queue.mjs'), 'text/javascript']],
   ['/minutes.css', [pub('minutes.css'), 'text/css']],
   ['/minutes-link.js', [pub('minutes-link.js'), 'text/javascript']],
 ]);
@@ -61,7 +62,11 @@ export function createMinutes({ hostKey, reply, env = process.env }) {
       if (!action && method === 'GET') return reply(res, 200, { ...meta, slideList: readSlides(root, id) }), true;
       if (!action && method === 'DELETE') { removeMeeting(root, id); return reply(res, 200, {}), true; }
       if (action === 'audio' && method === 'POST') {
-        return reply(res, 200, { bytes: appendAudio(root, id, await raw(req, 8 << 20)).audioBytes }), true;
+        const seq = url.searchParams.get('seq') ?? '';
+        if (!/^(0|[1-9]\d*)$/.test(seq) || !Number.isSafeInteger(Number(seq))) {
+          return reply(res, 400, { error: '録音断片の番号が正しくありません。' }), true;
+        }
+        return reply(res, 200, { bytes: appendAudio(root, id, Number(seq), await raw(req, 8 << 20)).audioBytes }), true;
       }
       if (action === 'slide' && method === 'POST') {
         const buffer = await raw(req, 3 << 20);
@@ -69,11 +74,19 @@ export function createMinutes({ hostKey, reply, env = process.env }) {
         return reply(res, 200, addSlide(root, id, Number(url.searchParams.get('t')) || 0, buffer)), true;
       }
       if (action === 'stop' && method === 'POST') {
-        if (meta.status === 'recording') updateMeta(root, id, { status: 'stopped', ended: new Date().toISOString() });
+        const data = JSON.parse((await raw(req, 4096)).toString('utf8') || '{}');
+        const current = readMeta(root, id);
+        if (current?.status === 'recording') {
+          const incomplete = data.audioChunks !== undefined && data.audioChunks !== (current.audioChunks ?? 0);
+          updateMeta(root, id, {
+            status: incomplete ? 'error' : 'stopped', ended: new Date().toISOString(),
+            ...(incomplete && { audioIncomplete: true, error: '録音をすべて受信できませんでした。' }),
+          });
+        }
         return reply(res, 200, readMeta(root, id)), true;
       }
       if (action === 'process' && method === 'POST') {
-        if (['recording', 'processing'].includes(meta.status)) return reply(res, 409, { error: '今は処理できません。' }), true;
+        if (meta.audioIncomplete || ['recording', 'processing'].includes(meta.status)) return reply(res, 409, { error: '今は処理できません。' }), true;
         processMeeting(root, id, { env, deleteAudio: env.ROOMLINK_DELETE_AUDIO === '1' }).catch(() => {});
         return reply(res, 202, {}), true;
       }
