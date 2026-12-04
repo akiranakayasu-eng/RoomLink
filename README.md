@@ -1,5 +1,7 @@
 # RoomLink 0.1.1
 
+日本語 | [English](#english)
+
 M1 iMac を会議室の PC にするための試作です。USB カメラを合成した会議映像と、学生がブラウザで送る画面を、会議室の Mac で扱います。
 
 ## まず iMac だけで試す
@@ -65,3 +67,73 @@ open build/RoomLink.app
 ```
 
 ブラウザ共有の部分だけ試す場合は `node server.mjs` を実行し、ターミナルに出た `room` の URL を受信モニターで開きます。LAN 用の設定を使う場合は同じ名前の環境変数を渡します。受信ポートは `ROOMLINK_LOCAL_PORT` で変更できます。
+
+---
+
+## English
+
+A prototype for turning an M1 iMac into a meeting-room PC. The meeting-room Mac handles a conference video composed from several USB cameras and screens that students send from their browsers.
+
+### Try it on the iMac alone first
+
+1. On an Apple silicon Mac with macOS 13 or later, unzip the ZIP and open `RoomLink.app`.
+2. Press "Open meeting video" or "4-camera demo" to show the video in a separate window. Pick a camera with "Fixed" or switch to "Overview".
+3. To try screen sharing, install Node.js 22 or later on the iMac. The app looks for `/opt/homebrew/bin/node`, then `/usr/local/bin/node`. [Node.js downloads](https://nodejs.org/en/download)
+4. Press "Open sharing monitor". Open the student link shown on the meeting-room display in a separate Chrome or Edge tab and request sharing with the 6-digit connection code. On the meeting-room side press "Show". To avoid a hall-of-mirrors effect, share a different tab or window.
+
+The bundled app is an ad-hoc signed development build. If the iMac's management policy blocks it, build it from the bundled source on that iMac. Apple silicon and macOS 13 or later are targeted.
+
+### Connecting students' PCs over Wi-Fi
+
+For students to pick a screen without installing anything, you need HTTPS that Chrome or Edge treat as trusted. The receiving monitor on the meeting-room side runs on `127.0.0.1` inside the iMac; the local trial link works only on the iMac itself.
+
+1. With your university IT staff, prepare a network where student devices can reach the iMac directly, a DNS name that resolves to the iMac, and a TLS certificate that student devices trust. If the campus Wi-Fi blocks device-to-device traffic, try a dedicated Wi-Fi that meets the same conditions.
+2. Place the server certificate and private key on the iMac and configure `~/Library/Application Support/RoomLink/config.json` like the example below (replace with your real DNS name, LAN IP and absolute file paths).
+
+```json
+{
+  "ROOMLINK_URL": "https://room.example.edu:8443",
+  "ROOMLINK_BIND": "192.168.1.23",
+  "ROOMLINK_CERT": "/absolute/path/fullchain.pem",
+  "ROOMLINK_KEY": "/absolute/path/privkey.pem"
+}
+```
+
+3. Restart RoomLink and press "Open sharing monitor". Give students the HTTPS link and connection code shown on the monitor; they enter a display name and the code, then choose a screen to share.
+4. On the teacher side, choose which students to show (up to 4 at once). "Full-screen shared view" sends it to the meeting-room display. To also send it to Zoom etc., share the monitor window or its display from the meeting app.
+
+Signaling runs on the iMac and video goes from the student's device to the iMac directly over WebRTC; no cloud relay or video storage is used. If the HTTPS port is reachable but no video arrives, check the Wi-Fi's device-to-device isolation and the firewall's WebRTC traffic. At the end of a session press "Stop all / refresh code".
+
+### Testing face tracking on a Mac
+
+Connect one USB webcam and go through "Re-detect -> Choose camera -> Start chosen camera". When macOS asks, allow RoomLink to use the camera, then turn on "Check face and mouth movement". This test needs no Node.js, OBS or Yamaha.
+
+| Test | What to check |
+| --- | --- |
+| Face the camera and move slowly left and right | The green face box follows. With a face chosen under "Fixed", the zoom position of the meeting video follows too. |
+| Choose "Auto" and move only your head with your mouth closed | The box moves, but the mouth-movement value stays low and zoom does not switch. |
+| In "Auto", speak normally for 2-3 seconds | The mouth-movement value rises and the box turns orange. After staying above the threshold for about 1 second, the meeting video zooms on that face. |
+| Two people in frame, speaking in turns | The speaker's box turns orange and, after a short wait, the zoom target switches. |
+| With a Yamaha device | Select the Yamaha as input in macOS and turn on volume detection. Switching happens while mouth movement continues during "audio present". |
+
+"Openness" and "movement" are relative values. Lighting, distance, profile views and anything covering the mouth can interrupt face and mouth detection. Try first in a bright, frontal setting, then repeat at the distance and angle of the actual meeting room.
+
+### Connecting webcams and a Yamaha device
+
+1. Connect cameras one at a time: "Re-detect", select, then "Start chosen camera". Check that video stays continuous with 1 camera, then 4, then 6. The number that can run at once depends on the camera model, USB hub and USB bandwidth.
+2. Select the Yamaha as microphone and speaker in the meeting app. To also use its volume for RoomLink's auto switching, select it under macOS "Sound -> Input" and turn on "Also use microphone volume for auto switching". Check the "audio present" response.
+3. Auto display detects faces with Apple Vision and zooms on the person whose mouth keeps moving. With the volume option it switches when sound is present. You can return to the overview or pin a camera or detected person with "Fixed".
+4. In OBS Studio use "macOS Screen Capture" to pick the `RoomLink` meeting-video window and start the OBS virtual camera; choose OBS Virtual Camera as the camera in the meeting app. OBS may need screen recording and virtual camera permissions. [OBS virtual camera guide](https://obsproject.com/kb/virtual-camera-guide)
+
+Before real deployment, verify continuous operation, speaker switching and multi-person sharing with the actual combination: M1 iMac, 4-6 real cameras, Yamaha and the student Wi-Fi. The current composition supports the USB camera list and showing one speaker. Unwrapping THETA X 360-degree video and layouts that zoom on several speakers are future work.
+
+### Run or build from source
+
+Requires macOS Command Line Tools and Node.js 22 or later. No dependency installation is needed.
+
+```sh
+./build-app.sh
+open build/RoomLink.app
+```
+
+To try only the browser-sharing part, run `node server.mjs` and open the `room` URL printed in the terminal in the receiving monitor. To use LAN settings, pass environment variables with the same names. The receiving port can be changed with `ROOMLINK_LOCAL_PORT`.
