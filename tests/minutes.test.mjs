@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseSrt, splitCommand, clock, buildPrompt } from '../minutes/process.mjs';
-import { createMeeting, purgeOldAudio, listMeetings } from '../minutes/store.mjs';
+import { createMeeting, purgeOldAudio, listMeetings, readMeta, updateMeta } from '../minutes/store.mjs';
+import { createMinutes } from '../minutes/server.mjs';
 
 test('parseSrt / clock / splitCommand', () => {
   const srt = '1\n00:00:01,500 --> 00:00:04,000\nこんにちは\n\n2\n00:01:05,000 --> 00:01:08,000\n決めましょう\nはい\n';
@@ -39,6 +40,14 @@ test('purgeOldAudio removes only old audio', () => {
   assert.deepEqual(purgeOldAudio(root, 30), [m.id]);
   assert.equal(existsSync(audio), false);
   assert.equal(listMeetings(root).length, 1);
+});
+
+test('a meeting left in processing can be run again after a restart', () => {
+  const root = mkdtempSync(join(tmpdir(), 'rl-'));
+  const m = createMeeting(root, 'x');
+  updateMeta(root, m.id, { status: 'processing' });
+  createMinutes({ hostKey: 'k', reply() {}, env: { ROOMLINK_MEETINGS_DIR: root } });
+  assert.equal(readMeta(root, m.id).status, 'error');
 });
 
 test('end to end: record, slide, process, minutes.md; non-local and no-key are refused', async () => {
