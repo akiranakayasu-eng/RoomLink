@@ -98,6 +98,12 @@ USB ウェブカメラ 1 台をつなぎ、「再検出 → カメラを選択 �
 
 ---
 
+## Windows向けZIPを作成・起動する
+
+1. ソースフォルダでNode.js 22以降を使い、`node build-windows.mjs` を実行します。 `build/RoomLink-Windows.zip` に起動ファイルをまとめます。Windowsでは標準の `tar.exe`、macOSとLinuxでは `zip` を使います。
+2. WindowsのPCにNode.js 22以降とChromeまたはEdgeを用意します。ZIPを展開し、展開先の `start-windows.bat` をダブルクリックします。Node.js本体は別途インストールしてください。
+3. 会議映像と共有モニターが開きます。会議録は共有モニターから開けます。Windowsがこの未署名の開発版に警告を表示することがあります。
+
 ## ソースから実行・ビルドする
 
 macOS の Command Line Tools と Node.js 22 以上を使用します。依存パッケージのインストールは不要です。
@@ -197,6 +203,12 @@ Record meeting audio and, after the meeting, turn it into minutes: key points, d
 **Notice, consent and privacy**: Before recording, tell everyone in the room and online that it is recorded, why, and where it is stored. For meetings with students, check your university's rules and research-ethics requirements. Recordings, images and minutes stay on this PC; audio or text leaves it only if you configure an external API. Remarks and screens may contain personal information, so do not paste them into repositories or chats.
 
 ---
+
+### Build and use the Windows ZIP
+
+1. From the source directory, run `node build-windows.mjs` with Node.js 22 or later. The script writes `build/RoomLink-Windows.zip`. It uses Windows' built-in `tar.exe` or the `zip` utility on macOS and Linux.
+2. Install Node.js 22 or later and Chrome or Edge on the Windows PC. Extract the ZIP and double-click `start-windows.bat` in the extracted folder. Install Node.js separately.
+3. The meeting view and share monitor open. Open Minutes from the share monitor. Windows may warn about running this unsigned development build.
 
 ### Run or build from source
 
