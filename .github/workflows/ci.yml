@@ -16,3 +16,13 @@ jobs:
           node-version: 22
       - run: node --check server.mjs && node --check minutes/server.mjs && node --check minutes/process.mjs
       - run: node --test
+      - name: Build Windows ZIP
+        if: runner.os == 'Windows'
+        run: node build-windows.mjs
+      - name: Upload Windows ZIP for review
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoomLink-Windows
+          path: build/RoomLink-Windows.zip
+          if-no-files-found: error
