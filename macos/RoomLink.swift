@@ -318,7 +318,7 @@ final class RoomModel: ObservableObject {
             do {
                 let json = try JSONSerialization.jsonObject(with: Data(contentsOf: config))
                 guard let values = json as? [String: String] else { throw CocoaError(.fileReadCorruptFile) }
-                settings.merge(values.filter { ["ROOMLINK_URL", "ROOMLINK_CERT", "ROOMLINK_KEY", "ROOMLINK_BIND", "ROOMLINK_LOCAL_PORT"].contains($0.key) }) { _, new in new }
+                settings.merge(values.filter { ["ROOMLINK_URL", "ROOMLINK_CERT", "ROOMLINK_KEY", "ROOMLINK_BIND", "ROOMLINK_LOCAL_PORT", "ROOMLINK_ICE_SERVERS"].contains($0.key) }) { _, new in new }
             } catch {
                 shareStatus = "RoomLink の config.json を読み取れません。"
                 return

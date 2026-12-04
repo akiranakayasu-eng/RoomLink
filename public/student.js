@@ -53,7 +53,9 @@ form.addEventListener('submit', async event => {
     stop.hidden = false;
     status.textContent = '会議室に共有をリクエストしています。';
 
-    const peer = new RTCPeerConnection({ iceServers: [] });
+    const { iceServers } = await request('/api/ice-servers', { method: 'POST', data: { pin } });
+    if (current !== session) return;
+    const peer = new RTCPeerConnection({ iceServers });
     session.peer = peer;
     peer.addTrack(track, stream);
     const offer = await prepare(peer, await peer.createOffer());
