@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会議室の会議映像 | RoomLink</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/meeting.css">
+<main class="room">
+  <header><span class="mark"></span> RoomLink <span class="sub">会議映像と録画</span></header>
+  <div class="layout">
+    <section>
+      <canvas id="program" width="854" height="480" aria-label="会議映像"></canvas>
+      <div class="row">
+        <button id="popout" class="secondary">会議映像を別ウィンドウで開く</button>
+        <span id="status" class="label"></span>
+      </div>
+      <p id="message" role="status" class="notice"></p>
+      <h2>顔と口の動き</h2>
+      <div id="feeds"></div>
+    </section>
+    <aside class="card">
+      <h2>カメラ</h2>
+      <button id="find">カメラを探す</button>
+      <div id="devices"></div>
+      <label for="size">画質</label>
+      <select id="size"><option value="854x480">480p</option><option value="640x360">360p</option><option value="1280x720">720p</option></select>
+      <label for="fps">コマ数</label>
+      <select id="fps"><option value="15">15fps</option><option value="30">30fps</option></select>
+      <label for="mic">マイク</label>
+      <select id="mic"><option value="">なし</option></select>
+      <div class="actions">
+        <button id="start" disabled>選んだカメラを起動</button>
+        <button id="stop" class="secondary" disabled>停止</button>
+      </div>
+      <h2>表示</h2>
+      <label class="check"><input type="radio" name="mode" value="auto" checked> 自動</label>
+      <label class="check"><input type="radio" name="mode" value="overview"> 全体</label>
+      <label class="check"><input type="radio" name="mode" value="manual"> 固定（下の一覧で選ぶ）</label>
+      <label class="check"><input type="checkbox" id="useAudio"> 自動切替にマイクの音量も使う</label>
+      <label for="threshold">口の動きのしきい値 <span id="thresholdValue">0.009</span></label>
+      <input type="range" id="threshold" min="0.003" max="0.030" step="0.001" value="0.009">
+      <h2>録画</h2>
+      <div class="actions">
+        <button id="folder" class="secondary">保存先を選ぶ</button>
+        <button id="record" disabled>録画する</button>
+        <button id="marker" class="secondary" disabled>スライドの区切り</button>
+      </div>
+      <p class="label">画面共有の受付は「共有モニター」のタブで行います。</p>
+    </aside>
+  </div>
+</main>
+<script type="module" src="/meeting.js"></script>
+</html>
