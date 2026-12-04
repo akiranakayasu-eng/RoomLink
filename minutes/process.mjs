@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFileSync, writeFileSync, existsSync, rmSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { dataRoot, meetingDir, readMeta, readSlides, updateMeta } from './store.mjs';
 
 const run = promisify(execFile);
@@ -143,7 +144,7 @@ export async function processMeeting(root, id, { env = process.env, deleteAudio 
   return readMeta(root, id);
 }
 
-if (import.meta.url === new URL(process.argv[1], 'file://').href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [id] = process.argv.slice(2).filter(a => !a.startsWith('--'));
   if (!id) { console.error('使い方: node minutes/process.mjs <会議ID> [--delete-audio]'); process.exit(2); }
   const meta = await processMeeting(dataRoot(), id, { deleteAudio: process.argv.includes('--delete-audio') || process.env.ROOMLINK_DELETE_AUDIO === '1' });
