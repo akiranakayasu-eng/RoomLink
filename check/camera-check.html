@@ -61,6 +61,9 @@ let folder = null;
 let recording = null;
 let ticker = null;
 let landmarker = null;
+let detectorLoading = null;
+let detectorDelegate = null;
+let detectorFailures = 0;
 let log = [];
 const stats = { drawn: 0, fps: 0, lowest: null, longestGap: 0, faceRuns: 0, faceMs: 0, faces: 0, seconds: 0 };
 
@@ -134,16 +137,7 @@ $('start').onclick = async () => {
     try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: $('mic').value } } }); }
     catch (error) { note(`マイクを開けません / Failed to open microphone: ${error.name}`); }
   }
-  if ($('face').checked && !landmarker) {
-    say('顔検出を読み込み中 / Loading face detection…');
-    try {
-      const { FaceLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
-      landmarker = await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(`${MP}/wasm`), {
-        baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'IMAGE', numFaces: 4 });
-    } catch (error) {
-      note(`顔検出を読み込めません / Face detection failed to load: ${error.message}`);
-    }
-  }
+  if ($('face').checked) await loadLandmarker();
   runClock();
   $('start').disabled = false;
   $('record').disabled = !cameras.some(c => c.video);
@@ -151,6 +145,44 @@ $('start').onclick = async () => {
   const open = cameras.filter(c => c.video).length;
   say(`${open}/${cameras.length} 台を映しています / ${open} of ${cameras.length} running`);
 };
+
+// This standalone check page uses the same GPU-first fallback as the meeting view.
+function loadLandmarker(cpuOnly = false) {
+  if (detectorLoading) return detectorLoading;
+  if (landmarker && !cpuOnly) return Promise.resolve();
+  detectorLoading = (async () => {
+    const previous = landmarker;
+    landmarker = null;
+    detectorDelegate = null;
+    say(cpuOnly ? '顔検出を CPU に切替中 / Switching face detection to CPU…'
+      : '顔検出を読み込み中 / Loading face detection…');
+    try { previous?.close(); } catch (error) { console.warn(error); }
+    try {
+      const { FaceLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
+      const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
+      const create = delegate => FaceLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'IMAGE', numFaces: 4,
+      });
+      if (!cpuOnly) {
+        try {
+          landmarker = await create('GPU');
+          detectorDelegate = 'GPU';
+        } catch (error) {
+          console.warn('GPU face detection unavailable', error);
+        }
+      }
+      if (!landmarker) {
+        landmarker = await create('CPU');
+        detectorDelegate = 'CPU';
+      }
+      detectorFailures = 0;
+      note(`顔検出 / Face detection: ${detectorDelegate}`);
+    } catch (error) {
+      note(`顔検出を読み込めません / Face detection failed to load: ${error.message}`);
+    }
+  })().finally(() => { detectorLoading = null; report(); });
+  return detectorLoading;
+}
 
 // タイマーは Worker で回す（最小化しても描画と録画を続ける）
 // The timer runs in a worker so drawing and recording continue when minimized
@@ -180,13 +212,20 @@ function runClock() {
     // 顔検出は 0.4 秒ごとに 1 台ずつ（全体で毎秒 2.5 回） / One camera every 0.4 s
     if (landmarker && $('face').checked && now - faceAt >= 400) {
       faceAt = now;
-      const live = cameras.filter(c => c.video && !c.ended);
+      const live = cameras.filter(c => c.video?.readyState >= 2 && !c.ended);
       if (live.length) {
         const began = performance.now();
-        const result = landmarker.detect(live[faceTurn++ % live.length].video);
-        stats.faceMs += performance.now() - began;
-        stats.faceRuns += 1;
-        stats.faces = Math.max(stats.faces, result.faceLandmarks.length);
+        try {
+          const result = landmarker.detect(live[faceTurn++ % live.length].video);
+          detectorFailures = 0;
+          stats.faceMs += performance.now() - began;
+          stats.faceRuns += 1;
+          stats.faces = Math.max(stats.faces, result.faceLandmarks.length);
+        } catch (error) {
+          detectorFailures += 1;
+          console.warn(error);
+          if (detectorDelegate === 'GPU' && detectorFailures >= 3) void loadLandmarker(true);
+        }
       }
     }
     if (now - second >= 1000) {
@@ -223,7 +262,8 @@ function report() {
       const s = c.stream.getVideoTracks()[0].getSettings();
       return `cam${i + 1} ${c.label}: ${s.width}x${s.height}@${Math.round(s.frameRate ?? 0)} / measured ${n(c.perSecond)}fps, lowest ${n(c.lowest)}${c.ended ? ' STOPPED' : ''}`;
     }),
-    `face detection: ${stats.faceRuns ? `avg ${n(stats.faceMs / stats.faceRuns)}ms x${stats.faceRuns}, max faces ${stats.faces}` : 'off'}`,
+    `face detection delegate: ${!$('face').checked ? 'off' : detectorDelegate ?? (detectorLoading ? 'loading' : 'unavailable')}`,
+    `face detection: ${stats.faceRuns ? `avg ${n(stats.faceMs / stats.faceRuns)}ms x${stats.faceRuns}, max faces ${stats.faces}` : '-'}`,
     `recording: ${recording ? 'running' : 'stopped'}`,
     ...log.slice(-15),
   ];

@@ -20,6 +20,9 @@ let audio = null;
 let lastSound = -Infinity;
 let ticker = null;
 let landmarker = null;
+let detectorLoading = null;
+let detectorDelegate = null;
+let detectorFailures = 0;
 let manual = null;       // { camera, face }
 let folder = null;
 let recording = null;
@@ -144,17 +147,53 @@ $('#stop').onclick = async () => {
   message('停止しました。');
 };
 
-async function loadLandmarker() {
-  if (landmarker) return;
-  $('#status').textContent = '顔の検出を読み込み中…';
+function loadLandmarker(cpuOnly = false) {
+  if (detectorLoading) return detectorLoading;
+  if (landmarker && !cpuOnly) return Promise.resolve();
+  detectorLoading = (async () => {
+    const previous = landmarker;
+    landmarker = null;
+    detectorDelegate = null;
+    $('#status').textContent = cpuOnly ? '顔検出を CPU に切替中…' : '顔の検出を読み込み中…';
+    try { previous?.close(); } catch (error) { console.warn(error); }
+    try {
+      const { FaceLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
+      const files = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
+      const create = delegate => FaceLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'IMAGE', numFaces: 4,
+      });
+      if (!cpuOnly) {
+        try {
+          landmarker = await create('GPU');
+          detectorDelegate = 'GPU';
+        } catch (error) {
+          console.warn('GPU face detection unavailable', error);
+        }
+      }
+      if (!landmarker) {
+        landmarker = await create('CPU');
+        detectorDelegate = 'CPU';
+      }
+      detectorFailures = 0;
+      $('#status').textContent = '顔検出: ' + detectorDelegate;
+    } catch (error) {
+      $('#status').textContent = '顔の検出を読み込めません。全体表示と固定は使えます。';
+      console.error(error);
+    }
+  })().finally(() => { detectorLoading = null; });
+  return detectorLoading;
+}
+
+async function detectFace(video) {
   try {
-    const { FaceLandmarker, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
-    landmarker = await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(`${MP}/wasm`), {
-      baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' }, runningMode: 'IMAGE', numFaces: 4 });
-    $('#status').textContent = '';
+    const result = landmarker.detect(video);
+    detectorFailures = 0;
+    return result;
   } catch (error) {
-    $('#status').textContent = '顔の検出を読み込めません（ネット接続を確認）。全体表示と固定は使えます。';
-    console.error(error);
+    detectorFailures += 1;
+    console.warn(error);
+    if (detectorDelegate === 'GPU' && detectorFailures >= 3) await loadLandmarker(true);
+    return null;
   }
 }
 
@@ -162,13 +201,14 @@ async function loadLandmarker() {
 async function analyzeLoop(mine) {
   let turn = 0;
   while (mine === session && landmarker) {
-    const live = cameras.filter(c => !c.ended);
+    const live = cameras.filter(c => !c.ended && c.video.readyState >= 2);
     let cost = 0;
     if (live.length) {
       const camera = live[turn++ % live.length];
       const began = performance.now();
-      try {
-        const result = landmarker.detect(camera.video);
+      const result = await detectFace(camera.video);
+      if (mine !== session) break;
+      if (result) {
         const time = now();
         camera.interval = camera.analyzed ? time - camera.analyzed : 0;
         camera.analyzed = time;
@@ -176,8 +216,6 @@ async function analyzeLoop(mine) {
         // 確認が遅い PC でも同じ顔をつなげられるように、許す間隔を広げる（上限 2.5 秒）
         camera.faces = camera.tracker.update(faces, time, Math.min(2.5, Math.max(0.85, camera.interval * 1.5)))
           .sort((a, b) => a.box.x - b.box.x);
-      } catch (error) {
-        console.error(error);
       }
       cost = performance.now() - began;
     }
@@ -223,7 +261,7 @@ function direct(time) {
   const faces = cameras.flatMap(c => c.faces.map(f => ({ camera: c.id, face: f.id, motion: f.motion })));
   director.tick(faces, time, { threshold: threshold(), audible: !$('#useAudio').checked || audible });
   $('#status').textContent = landmarker
-    ? `顔の確認間隔 ${Math.max(0, ...cameras.map(c => c.interval)).toFixed(1)} 秒${audio ? (audible ? '・音声あり' : '・音声待ち') : ''}`
+    ? `顔検出: ${detectorDelegate}・確認間隔 ${Math.max(0, ...cameras.map(c => c.interval)).toFixed(1)} 秒${audio ? (audible ? '・音声あり' : '・音声待ち') : ''}`
     : $('#status').textContent;
 }
 
